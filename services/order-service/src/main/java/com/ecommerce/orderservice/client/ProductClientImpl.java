@@ -46,7 +46,7 @@ public class ProductClientImpl implements ProductClient {
                                 .map(body -> new ProductServiceException(
                                         "Product service returned server error: "
                                         + response.statusCode()
-                                ))
+                                 ))
                 )
                 .bodyToMono(ProductResponse.class)
                 .block();

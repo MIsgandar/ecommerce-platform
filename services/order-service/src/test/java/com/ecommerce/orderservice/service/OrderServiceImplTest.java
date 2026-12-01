@@ -17,6 +17,8 @@ import com.ecommerce.orderservice.entity.Order;
 import com.ecommerce.orderservice.entity.OrderStatus;
 import com.ecommerce.orderservice.exception.InvalidOrderStatusTransitionException;
 import com.ecommerce.orderservice.exception.OrderNotFoundException;
+import com.ecommerce.orderservice.exception.ProductNotFoundException;
+import com.ecommerce.orderservice.exception.ProductServiceException;
 import com.ecommerce.orderservice.repository.OrderItemRepo;
 import com.ecommerce.orderservice.repository.OrderRepo;
 import org.junit.jupiter.api.Test;
@@ -24,8 +26,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -34,8 +41,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 
 @ExtendWith(MockitoExtension.class)
@@ -276,6 +282,87 @@ public class OrderServiceImplTest {
 
         verify(orderRepo).save(any(Order.class));
         verify(orderItemRepo).saveAll(anyList());
+
+    }
+
+    @Test
+    void createOrderShouldThrowWhenProductDoesNotExist() {
+
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                List.of(new CreateOrderItemRequest(productId, 2))
+        );
+
+        when(productClient.getProduct(productId))
+                .thenThrow(new ProductNotFoundException("Product not found"));
+
+        assertThrows(
+                ProductNotFoundException.class,
+                () -> orderService.createOrder(userId, request)
+        );
+
+        verify(productClient).getProduct(productId);
+        verify(orderRepo, never()).save(any(Order.class));
+        verify(orderItemRepo, never()).saveAll(anyList());
+
+    }
+
+    @Test
+    void createOrderShouldFailWhenProductServiceIsUnavailable() {
+
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                List.of(new CreateOrderItemRequest(productId, 2))
+        );
+
+        WebClientRequestException connectionException = new WebClientRequestException(
+
+                new IOException("Connection refused"),
+                HttpMethod.GET,
+                URI.create("https://localhost:8082/api/products/" + productId),
+                new HttpHeaders()
+        );
+
+        when(productClient.getProduct(productId))
+                .thenThrow(connectionException);
+
+        assertThrows(
+                WebClientRequestException.class,
+                () -> orderService.createOrder(userId, request)
+        );
+
+        verify(productClient).getProduct(productId);
+        verify(orderRepo, never()).save(any(Order.class));
+        verify(orderItemRepo, never()).saveAll(anyList());
+    }
+
+    @Test
+    void createOrderShouldFailWhenProductServiceReturnsServerError() {
+
+        UUID userId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        CreateOrderRequest request = new CreateOrderRequest(
+                List.of(new CreateOrderItemRequest(productId, 2))
+        );
+
+        when(productClient.getProduct(productId))
+                .thenThrow(new ProductServiceException(
+                        "Product service returned server error: 500 Internal Server Error"
+                ));
+
+        assertThrows(
+                ProductServiceException.class,
+                () -> orderService.createOrder(userId, request)
+        );
+
+        verify(productClient).getProduct(productId);
+        verify(orderRepo, never()).save(any(Order.class));
+        verify(orderItemRepo, never()).saveAll(anyList());
 
     }
 
